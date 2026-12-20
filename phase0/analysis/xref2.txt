@@ -1,0 +1,74 @@
+==========================================================================================
+STRING: 'FIELD_PREFERRED_AUDIO_LABELS'
+  xref count: 0
+==========================================================================================
+STRING: 'FIELD_PREFERRED_AUDIO_LANGUAGES'
+  xref count: 0
+==========================================================================================
+STRING: 'FIELD_PREFERRED_AUDIO_MIME_TYPES'
+  xref count: 0
+==========================================================================================
+STRING: 'FIELD_PREFERRED_AUDIO_ROLE_FLAGS'
+  xref count: 0
+==========================================================================================
+STRING: 'MSG_SET_PREFERRED_AUDIO_DEVICE'
+  xref count: 0
+==========================================================================================
+STRING: 'audio_track_button'
+  xref count: 0
+==========================================================================================
+STRING: 'setPreferredAudioLanguage'
+  xref count: 0
+==========================================================================================
+STRING: 'setPreferredAudioLanguages'
+  xref count: 0
+==========================================================================================
+STRING: 'Checking IntroDB Outro. Current: '
+  xref count: 1
+    LC4/H; -> run
+==========================================================================================
+STRING: 'GetStreamLinkHindi'
+  xref count: 0
+==========================================================================================
+STRING: 'GetStreamLinkHindi2'
+  xref count: 0
+==========================================================================================
+STRING: 'GetStreamLinkHindi3'
+  xref count: 0
+==========================================================================================
+STRING: 'IntroDB Triggered!'
+  xref count: 1
+    LC4/H; -> run
+==========================================================================================
+STRING: 'addLinkHindiSplit'
+  xref count: 0
+==========================================================================================
+STRING: 'pref_show_hindi_dubbed'
+  xref count: 3
+    Lflix/com/vision/activities/SettingsActivity; -> onCreate
+    Lflix/com/vision/activities/l2; -> onCheckedChanged
+    Lflix/com/vision/activities/LinksActivity; -> onCreate
+==========================================================================================
+STRING: 'pref_show_hindi_dubbed_direct'
+  xref count: 5
+    Lflix/com/vision/activities/n2; -> onCheckedChanged
+    Lflix/com/vision/activities/LinksActivity; -> getStreamScore
+    Lc5/l; -> <init>
+    Lc5/f; -> <init>
+    Lflix/com/vision/activities/SettingsActivity; -> onCreate
+==========================================================================================
+STRING: 'pref_subtitle_encoding_index'
+  xref count: 5
+    Lflix/com/vision/activities/a2; -> onClick
+    Lflix/com/vision/activities/SettingsActivity; -> f
+    Lflix/com/vision/activities/b2; -> onClick
+    LC4/B; -> onClick
+    LC4/p; -> onClick
+==========================================================================================
+STRING: 'pref_subtitle_encoding_label'
+  xref count: 5
+    Lflix/com/vision/activities/SettingsActivity; -> onBackPressed
+    Lflix/com/vision/activities/b2; -> onClick
+    Lflix/com/vision/activities/player/SimpleVideoPlayer; -> onActivityResult
+    LC4/B; -> onClick
+    Lflix/com/vision/activities/player/SimpleVideoPlayer; -> onCreate

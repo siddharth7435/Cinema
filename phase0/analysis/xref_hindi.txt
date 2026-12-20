@@ -1,0 +1,37 @@
+==========================================================================================
+STRING: 'GetStreamLinkHindi'
+  xref count: 0
+==========================================================================================
+STRING: 'GetStreamLinkHindi2'
+  xref count: 0
+==========================================================================================
+STRING: 'GetStreamLinkHindi3'
+  xref count: 0
+==========================================================================================
+STRING: 'MovieRulzHindi'
+  xref count: 1
+    Lflix/com/vision/App; -> parseRemoteConfig
+==========================================================================================
+STRING: 'MovieRulzHindi_url'
+  xref count: 3
+    Lflix/com/vision/App; -> parseRemoteConfig
+    Ld5/f; -> process
+    Lz4/e; -> onSharedPreferenceChanged
+==========================================================================================
+STRING: 'https://api.introdb.app/'
+  xref count: 1
+    LE4/q; -> getInstanceIntroDBAPI
+==========================================================================================
+STRING: 'https://hindilinks4u.guru/'
+  xref count: 1
+    Ld5/b; -> <init>
+==========================================================================================
+STRING: 'https://www.hindimoviestv.com/'
+  xref count: 1
+    Ld5/d; -> <init>
+==========================================================================================
+STRING: 'skip_intro_enabled'
+  xref count: 3
+    Lflix/com/vision/activities/player/SimpleVideoPlayer; -> onProgressUpdateChanged
+    Lflix/com/vision/activities/SettingsActivity; -> f
+    Lflix/com/vision/activities/n2; -> onCheckedChanged

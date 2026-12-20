@@ -1,0 +1,17 @@
+# Large / reproducible analysis artifacts (not committed)
+google_drive/*.apk
+phase0/venv/
+phase0/extracted/
+phase0/apk/
+phase0/analysis/_dex/
+phase0/analysis/classes.json
+phase0/analysis/strings.txt
+phase0/androguard.log
+phase0/analysis/xref_err.txt
+
+# OS / editor
+.DS_Store
+*.swp
+
+# third-party external notes (contain third-party credentials; evidence only, not committed)
+phase0/external/

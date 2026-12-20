@@ -1,0 +1,35 @@
+==========================================================================================
+STRING: 'pref_auto_play_best_stream'
+  xref count: 5
+    Lflix/com/vision/activities/SettingsActivity; -> onCreate
+    Lflix/com/vision/activities/player/SimpleVideoPlayer; -> onError
+    Lflix/com/vision/activities/LinksActivity; -> onCreate
+    Lflix/com/vision/activities/n2; -> onCheckedChanged
+    Lflix/com/vision/activities/m0; -> onClick
+==========================================================================================
+STRING: 'pref_direct_stream_priority'
+  xref count: 4
+    Lflix/com/vision/activities/j2; -> onClick
+    Lflix/com/vision/activities/c2; -> onClick
+    Lflix/com/vision/activities/LinksActivity; -> getStreamScore
+    Lflix/com/vision/activities/SettingsActivity; -> f
+==========================================================================================
+STRING: 'pref_proxy_consent'
+  xref count: 2
+    Lflix/com/vision/activities/SettingsActivity; -> onCreate
+    Lflix/com/vision/activities/l2; -> onCheckedChanged
+==========================================================================================
+STRING: 'pref_resume_playback_behavior'
+  xref count: 4
+    Lflix/com/vision/activities/C0; -> onClick
+    Lflix/com/vision/activities/player/SimpleVideoPlayer; -> l
+    Lflix/com/vision/activities/d2; -> onClick
+    Lflix/com/vision/activities/SettingsActivity; -> f
+==========================================================================================
+STRING: 'pref_show_ads'
+  xref count: 1
+    Lflix/com/vision/App; -> parseRemoteConfig
+==========================================================================================
+STRING: 'pref_show_ads_delay'
+  xref count: 1
+    Lflix/com/vision/App; -> parseRemoteConfig
