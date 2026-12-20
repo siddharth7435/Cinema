@@ -27,7 +27,7 @@ class AndroidMediaMetadataAnalyzer(
         { it.mimeType?.startsWith("video/") == true || it.mimeType?.startsWith("application/") == true }
 ) : MediaMetadataAnalyzer {
 
-    override suspend fun analyze(source: SourceDescriptor): MediaMetadata {
+    override fun analyze(source: SourceDescriptor): MediaMetadata {
         val factory = if (isVideo(source)) videoFactory else audioFactory
         val mediaItem: MediaItem = MediaItem.Builder()
             .setUri(source.url)

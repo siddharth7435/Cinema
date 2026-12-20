@@ -4,7 +4,6 @@ import android.content.Context
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import androidx.media3.test.utils.robolectric.NoCopyRule
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.flixvision.fusion.core.AudioTrackInfo
@@ -34,9 +33,6 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class FusionDeviceTests {
-
-    @get:Rule
-    val noCopyRule = NoCopyRule()
 
     private lateinit var context: Context
     private lateinit var player: ExoPlayer
@@ -113,14 +109,12 @@ class FusionDeviceTests {
         val video = SourceDescriptor(url = asset("video_a.mp4"), mimeType = "video/mp4")
         val audio = SourceDescriptor(url = asset("audio_other.mp4"), mimeType = "video/mp4")
         // Edition ids differ on purpose -> the gate must refuse.
-        val merged = kotlinx.coroutines.runBlocking {
-            session.tryModeB(
-                videoSource = video,
-                audioSource = audio,
-                edition = null,
-                headers = emptyMap()
-            )
-        }
+        val merged = session.tryModeB(
+            videoSource = video,
+            audioSource = audio,
+            edition = null,
+            headers = emptyMap()
+        )
         assertFalse("incompatible pair must not be merged", merged)
         assertTrue(session.status == HindiAudioSession.Status.MODE_A_FAILED ||
             session.status == HindiAudioSession.Status.MODE_B_FAILED)
@@ -131,14 +125,12 @@ class FusionDeviceTests {
     fun modeB_mergesCompatiblePairAndPlays() {
         val video = SourceDescriptor(url = asset("video_a.mp4"), mimeType = "video/mp4")
         val audio = SourceDescriptor(url = asset("audio_a_hindi.mp4"), mimeType = "video/mp4")
-        val merged = kotlinx.coroutines.runBlocking {
-            session.tryModeB(
-                videoSource = video,
-                audioSource = audio,
-                edition = null,
-                headers = emptyMap()
-            )
-        }
+        val merged = session.tryModeB(
+            videoSource = video,
+            audioSource = audio,
+            edition = null,
+            headers = emptyMap()
+        )
         if (merged) {
             assertEquals(HindiAudioSession.Status.MODE_B, session.status)
             assertTrue(player.mediaItemCount == 1)
@@ -151,9 +143,7 @@ class FusionDeviceTests {
     fun modeB_audioMetadataFailureFallsBackToOriginal() {
         val video = SourceDescriptor(url = asset("video_a.mp4"), mimeType = "video/mp4")
         val bad = SourceDescriptor(url = "/does/not/exist.mp4", mimeType = "video/mp4")
-        val merged = kotlinx.coroutines.runBlocking {
-            session.tryModeB(videoSource = video, audioSource = bad, edition = null, headers = emptyMap())
-        }
+        val merged = session.tryModeB(videoSource = video, audioSource = bad, edition = null, headers = emptyMap())
         assertFalse(merged)
         assertTrue(session.userMessage.isNotBlank())
         // The player must still be usable with ordinary playback.
@@ -169,9 +159,7 @@ class FusionDeviceTests {
         // If the analyzer cannot verify both sides, status must never be MODE_B.
         val video = SourceDescriptor(url = "/missing/video.mp4", mimeType = "video/mp4")
         val audio = SourceDescriptor(url = "/missing/audio.mp4", mimeType = "video/mp4")
-        kotlinx.coroutines.runBlocking {
-            session.tryModeB(videoSource = video, audioSource = audio, edition = null, headers = emptyMap())
-        }
+        session.tryModeB(videoSource = video, audioSource = audio, edition = null, headers = emptyMap())
         assertFalse(session.status == HindiAudioSession.Status.MODE_B)
         assertTrue(session.userMessage.isNotBlank())
     }

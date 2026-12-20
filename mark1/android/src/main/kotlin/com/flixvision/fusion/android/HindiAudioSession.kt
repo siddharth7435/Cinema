@@ -98,7 +98,7 @@ class HindiAudioSession(
      * Attempt Mode B for a specific authorised pair. Never merges on guesswork:
      * both sources are analysed first and the gate must approve the pair.
      */
-    suspend fun tryModeB(
+    fun tryModeB(
         videoSource: SourceDescriptor,
         audioSource: SourceDescriptor,
         edition: com.flixvision.fusion.core.EditionRef?,

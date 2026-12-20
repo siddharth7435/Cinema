@@ -10,8 +10,13 @@ package com.flixvision.fusion.core
  */
 interface MediaMetadataAnalyzer {
 
-    /** Read metadata for one source. Throws [MetadataException] on failure. */
-    suspend fun analyze(source: SourceDescriptor): MediaMetadata
+    /**
+     * Read metadata for one source. Throws [MetadataException] on failure.
+     *
+     * Deliberately blocking: reading a manifest/container is I/O and Media3's
+     * `MetadataRetriever` is synchronous. Callers run it off the main thread.
+     */
+    fun analyze(source: SourceDescriptor): MediaMetadata
 
     class MetadataException(val url: String, message: String, cause: Throwable? = null) :
         Exception(message, cause)
