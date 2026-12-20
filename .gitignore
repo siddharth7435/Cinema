@@ -15,3 +15,7 @@ phase0/analysis/xref_err.txt
 
 # third-party external notes (contain third-party credentials; evidence only, not committed)
 phase0/external/
+
+# Mark I local toolchain (large, reproducible; not committed)
+mark1/.toolchain/
+mark1/build/
