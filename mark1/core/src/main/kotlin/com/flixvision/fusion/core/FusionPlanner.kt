@@ -20,9 +20,16 @@ class FusionPlanner(
         val timeline: TimelineMap?,
         val corrections: List<CompatibilityGate.Correction>,
         val fallback: FallbackPolicy.Decision?,
-        val pairId: String
+        val pairId: String,
+        /** The pair as planned, including the headers that must reach both sources. */
+        val pair: FusionPair
     ) {
-        val playable: Boolean get() = mode != Mode.REJECT
+        /**
+         * True only when the pair can actually be played by the supported
+         * Media3 path. A rejected pair, and any pair that needs a correction
+         * playback cannot apply, is NOT playable — it must fall back.
+         */
+        val playable: Boolean get() = mode != Mode.REJECT && report.playbackReady
     }
 
     fun plan(input: CompatibilityGate.Input): Plan {
@@ -39,7 +46,8 @@ class FusionPlanner(
                     FallbackPolicy.FailureKind.COMPATIBILITY_REJECTED,
                     report.reasons.firstOrNull() ?: ""
                 ),
-                pairId = pair.id
+                pairId = pair.id,
+                pair = pair
             )
         }
 
@@ -62,7 +70,8 @@ class FusionPlanner(
             timeline = timeline,
             corrections = report.requiredCorrections,
             fallback = null,
-            pairId = pair.id
+            pairId = pair.id,
+            pair = pair
         )
     }
 }

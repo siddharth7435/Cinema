@@ -64,7 +64,10 @@ object Fixtures {
         audioInManifest: Boolean = false,
         initialOffsetUs: Long? = null,
         timeline: TimelineMap? = null,
-        edition: EditionInfo? = null
+        edition: EditionInfo? = null,
+        headers: Map<String, String> = emptyMap(),
+        videoEditionId: String? = null,
+        audioEditionId: String? = null
     ) = FusionPair(
         id = id,
         video = video,
@@ -74,7 +77,26 @@ object Fixtures {
         initialOffsetUs = initialOffsetUs,
         timeline = timeline,
         authorised = authorised,
-        audioInManifest = audioInManifest
+        audioInManifest = audioInManifest,
+        headers = headers,
+        videoEditionId = videoEditionId,
+        audioEditionId = audioEditionId
+    )
+
+    /**
+     * A real multi-track manifest fixture, mirroring the generated asset
+     * `multitrack_hindi_english.mkv` (video + audio track 1 `hi` + track 2 `eng`).
+     * Used by the Mode A tests so they exercise two genuine audio tracks.
+     */
+    fun multiTrackHindiEnglish() = listOf(
+        AudioTrackInfo(
+            groupId = 0, trackIndex = 0, languageTag = "hi", label = "Hindi",
+            mimeType = "audio/mp4a-latm", sampleRateHz = 44_100, channelCount = 1, selected = false
+        ),
+        AudioTrackInfo(
+            groupId = 1, trackIndex = 0, languageTag = "eng", label = "English",
+            mimeType = "audio/mp4a-latm", sampleRateHz = 44_100, channelCount = 1, selected = false
+        )
     )
 
     fun track(

@@ -32,6 +32,12 @@ object TestRunner {
         }
     }
 
+    fun assertNotEquals(unexpected: Any?, actual: Any?, message: String = "") {
+        if (unexpected == actual) {
+            throw AssertionError("expected a value other than <$unexpected> $message")
+        }
+    }
+
     fun assertNear(expected: Double, actual: Double, tolerance: Double, message: String = "") {
         if (kotlin.math.abs(expected - actual) > tolerance) {
             throw AssertionError("expected ~$expected but was $actual (tolerance $tolerance) $message")

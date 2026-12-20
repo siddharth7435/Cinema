@@ -1,13 +1,13 @@
 package com.flixvision.fusion.android
 
-import android.content.Context
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
-import androidx.media3.common.TrackSelectionOverride
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
+import com.flixvision.fusion.core.AudioTrackInfo
 import com.flixvision.fusion.core.CompatibilityGate
+import com.flixvision.fusion.core.EditionInfo
+import com.flixvision.fusion.core.FallbackPolicy
+import com.flixvision.fusion.core.FusionPair
 import com.flixvision.fusion.core.FusionPlanner
 import com.flixvision.fusion.core.Language
 import com.flixvision.fusion.core.ModeASelector
@@ -18,23 +18,24 @@ import com.flixvision.fusion.core.SourceDescriptor
  *
  *  1. Mode A — pick a Hindi track already inside the manifest.
  *  2. Mode B — merge an authorised video with an authorised Hindi audio track,
- *     only when the compatibility gate approves it.
- *  3. Either way, any failure restores ordinary single-source playback and
- *     reports why. A "4K Hindi" claim is only made when both sides were
- *     actually analysed.
+ *     only when the compatibility gate approves it AND the correction it needs
+ *     is one the supported Media3 path can actually perform.
+ *  3. Either way, any failure restores ordinary single-source playback (the
+ *     original MediaItem, at the saved position) and reports why.
  *
- * This class is intentionally independent of `BetterVideoPlayer`; the existing
- * player gains one small hook (see docs/INTEGRATION.md).
+ * A "4K Hindi" claim is only ever made when both sides were analysed and the
+ * merge was built without throwing.
  *
  * Android module: authored against Media3 1.9.2, not compiled in this sandbox.
  */
 class HindiAudioSession(
-    private val context: Context,
+    private val player: Player,
     private val videoFactory: MediaSource.Factory,
     private val audioFactory: MediaSource.Factory,
     private val analyzer: AndroidMediaMetadataAnalyzer,
     private val gate: CompatibilityGate = CompatibilityGate(),
-    private val planner: FusionPlanner = FusionPlanner()
+    private val planner: FusionPlanner = FusionPlanner(),
+    private val fallbackPolicy: FallbackPolicy = FallbackPolicy()
 ) {
 
     /** What the session currently claims. */
@@ -47,33 +48,44 @@ class HindiAudioSession(
     var userMessage: String = ""
         private set
 
-    var modeASelector: ModeATrackSelector? = null
+    /**
+     * Duration the merged timeline will actually have. Media3's
+     * `clipDurations = true` limits the merge to the SHORTER child, so this is
+     * `min(video, audio)`; the UI must never present the longer runtime.
+     */
+    var mergedDurationUs: Long? = null
         private set
 
-    private var originalTrack: com.flixvision.fusion.core.AudioTrackInfo? = null
-    private var activeOverride: TrackSelectionOverride? = null
+    private var modeASelector: ModeATrackSelector? = null
 
-    /** Capture the track the user is hearing now, so it can be restored later. */
+    /** State captured before any source switch, used to restore playback. */
+    private var originalTrack: AudioTrackInfo? = null
+    private var originalMediaItem: MediaItem? = null
+    private var savedPositionMs: Long = 0L
+    private var wasPlaying: Boolean = false
+
+    /**
+     * Capture the currently playing item, position and selected track so that
+     * [restoreOriginalPlayback] can put the user back exactly where they were.
+     */
     fun rememberOriginal() {
-        val selector = modeASelector ?: return
-        originalTrack = selector.audioTracks().firstOrNull { it.selected }
+        modeASelector?.let { selector ->
+            originalTrack = selector.audioTracks().firstOrNull { it.selected }
+        }
+        originalMediaItem = player.currentMediaItem
+        savedPositionMs = player.currentPosition.coerceAtLeast(0L)
+        wasPlaying = player.playWhenReady
     }
 
-    fun restoreOriginal(player: Player) {
-        val selector = modeASelector ?: return
-        val track = originalTrack
-        if (track != null && selector.restoreOriginal(track)) {
-            status = Status.ORIGINAL
-        } else {
-            status = Status.ORIGINAL
-        }
-        activeOverride = null
-    }
+    /** True when a Mode B attempt can preserve the current position. */
+    fun canRestorePosition(): Boolean = player.currentPosition >= 0L
 
     /**
      * Attempt Mode A. Returns true when a Hindi track was actually selected.
+     * A `TrackSelectionOverride` survives seeking and pausing, so no re-apply
+     * is needed after a seek/resume.
      */
-    fun tryModeA(player: Player): Boolean {
+    fun tryModeA(): Boolean {
         if (modeASelector == null) modeASelector = ModeATrackSelector(player)
         return when (val r = modeASelector!!.selectHindi()) {
             is ModeASelector.Result.Selected -> {
@@ -91,95 +103,167 @@ class HindiAudioSession(
                 userMessage = "Audio tracks have no language information"
                 false
             }
+            is ModeASelector.Result.NoAudioTracks -> {
+                status = Status.MODE_A_FAILED
+                userMessage = "No audio tracks in this source"
+                false
+            }
         }
     }
 
+    /** Put the original audio track back. The source itself is unchanged. */
+    fun restoreOriginalTrack(): Boolean {
+        val selector = modeASelector ?: return false
+        val track = originalTrack ?: return false
+        val ok = selector.restoreOriginal(track)
+        status = if (ok) Status.ORIGINAL else Status.MODE_A_FAILED
+        if (ok) userMessage = "Original audio restored"
+        return ok
+    }
+
     /**
-     * Attempt Mode B for a specific authorised pair. Never merges on guesswork:
-     * both sources are analysed first and the gate must approve the pair.
+     * Attempt Mode B for a specific authorised pair.
+     *
+     * Order of operations is deliberate: metadata first, gate second, merge
+     * third, and every failure path calls [restoreOriginalPlayback] so the user
+     * is never left without normal playback.
      */
     fun tryModeB(
         videoSource: SourceDescriptor,
         audioSource: SourceDescriptor,
-        edition: com.flixvision.fusion.core.EditionRef?,
+        edition: EditionInfo?,
         headers: Map<String, String>
     ): Boolean {
+        rememberOriginal()
+
         val videoMetadata = try {
             analyzer.analyze(videoSource)
         } catch (e: Exception) {
-            fail("Video metadata unavailable: ${e.message}")
+            fail(FallbackPolicy.FailureKind.METADATA_FAILED, "video metadata: ${e.message}")
             return false
         }
         val audioMetadata = try {
             analyzer.analyze(audioSource)
         } catch (e: Exception) {
-            fail("Audio metadata unavailable: ${e.message}")
+            fail(FallbackPolicy.FailureKind.METADATA_FAILED, "audio metadata: ${e.message}")
             return false
         }
 
-        val pair = com.flixvision.fusion.core.SourcePair(
+        val pair = FusionPair(
+            id = "pair-${videoSource.url.hashCode()}-${audioSource.url.hashCode()}",
             video = videoSource,
             audio = audioSource,
+            requestedAudioLanguage = Language.HINDI,
             edition = edition,
-            headers = headers
+            // Offsets and segment maps are deliberately NOT passed through:
+            // neither is implemented in playback, so the gate must reject them.
+            initialOffsetUs = null,
+            timeline = null,
+            headers = headers,
+            authorised = true,
+            audioInManifest = false
         )
-        val verdict = gate.evaluate(
-            CompatibilityGate.Input(pair, videoMetadata, audioMetadata)
-        )
+        val input = CompatibilityGate.Input(pair, videoMetadata, audioMetadata)
+
+        val verdict = gate.evaluate(input)
         if (verdict.tier == CompatibilityGate.Tier.T4) {
-            fail("Audio/video are not the same cut — refused to merge")
+            fail(
+                FallbackPolicy.FailureKind.COMPATIBILITY_REJECTED,
+                verdict.reasons.firstOrNull() ?: "not compatible"
+            )
             return false
         }
-        if (verdict.tier == CompatibilityGate.Tier.T3) {
-            fail("Timeline needs per-segment mapping; not supported in this build")
+        if (!verdict.playbackReady) {
+            fail(
+                FallbackPolicy.FailureKind.COMPATIBILITY_REJECTED,
+                "correction required but not implemented in playback: " +
+                    verdict.requiredCorrections.joinToString()
+            )
             return false
         }
 
-        val plan = planner.plan(
-            CompatibilityGate.Input(pair, videoMetadata, audioMetadata)
-        )
+        val plan = planner.plan(input)
         if (!plan.playable) {
-            fail("Fusion refused: ${plan.report.reasons.firstOrNull() ?: "not compatible"}")
+            fail(
+                FallbackPolicy.FailureKind.COMPATIBILITY_REJECTED,
+                plan.report.reasons.firstOrNull() ?: "not playable"
+            )
             return false
         }
-        val timeline = plan.timeline
-        val mergedDurationUs = timeline?.mergedDurationUs ?: videoMetadata.durationUs
-        if (mergedDurationUs == null || mergedDurationUs <= 0L) {
-            fail("No reliable merged duration; refusing to guess")
+
+        val merged = plan.timeline?.mergedDurationUs
+            ?: minOf(
+                videoMetadata.durationUs ?: 0L,
+                audioMetadata.durationUs ?: 0L
+            )
+        if (merged <= 0L) {
+            fail(FallbackPolicy.FailureKind.METADATA_FAILED, "no reliable merged duration")
             return false
         }
+        mergedDurationUs = merged
 
         return try {
-            val videoMediaItem = MediaItem.Builder()
+            val videoItem = MediaItem.Builder()
                 .setUri(videoSource.url)
                 .setMimeType(videoSource.mimeType)
                 .build()
-            val audioMediaItem = MediaItem.Builder()
+            val audioItem = MediaItem.Builder()
                 .setUri(audioSource.url)
                 .setMimeType(audioSource.mimeType)
                 .build()
 
-            val videoSourceObj: MediaSource = videoFactory.createMediaSource(videoMediaItem)
-            val audioSourceObj: MediaSource = audioFactory.createMediaSource(audioMediaItem)
-
             val merging = MergingMediaSource(
                 /* adjustPeriodTimeOffsets = */ true,
                 /* clipDurations = */ true,
-                videoSourceObj,
-                audioSourceObj
+                videoFactory.createMediaSource(videoItem),
+                audioFactory.createMediaSource(audioItem)
             )
-            player.setMediaSource(merging)
+
+            // Transition: replace the source, restore the position, prepare and
+            // resume only if the user was already playing.
+            player.setMediaSource(merging, savedPositionMs)
+            player.prepare()
+            player.playWhenReady = wasPlaying
+
             status = Status.MODE_B
             userMessage = "Hindi audio from separate source (verified compatible)"
             true
         } catch (e: Exception) {
-            fail("Could not build merged source: ${e.message}")
+            fail(FallbackPolicy.FailureKind.SOURCE_UNAVAILABLE, "merge: ${e.message}")
             false
         }
     }
 
-    private fun fail(message: String) {
-        status = if (status == Status.MODE_B) Status.MODE_B_FAILED else Status.MODE_A_FAILED
-        userMessage = "$message — original audio restored"
+    /** True when the UI may present a "4K Hindi" status. */
+    fun isVerifiedHindiPlayback(): Boolean =
+        status == Status.MODE_B || status == Status.MODE_A
+
+    /**
+     * Restore normal single-source playback. This is the real fallback: the
+     * original MediaItem is re-set at the saved position, prepared and resumed.
+     */
+    fun restoreOriginalPlayback() {
+        val item = originalMediaItem
+        if (item == null) {
+            // Nothing was playing before; just clear the failure state.
+            status = Status.ORIGINAL
+            return
+        }
+        try {
+            player.setMediaItem(item, savedPositionMs)
+            player.prepare()
+            player.playWhenReady = wasPlaying
+            status = Status.ORIGINAL
+        } catch (e: Exception) {
+            userMessage = "Could not restore original playback: ${e.message}"
+            status = Status.MODE_B_FAILED
+        }
+    }
+
+    private fun fail(kind: FallbackPolicy.FailureKind, detail: String) {
+        val decision = fallbackPolicy.decide(kind, detail)
+        userMessage = "${decision.messageKey}: $detail"
+        restoreOriginalPlayback()
+        status = Status.MODE_B_FAILED
     }
 }

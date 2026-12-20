@@ -19,3 +19,11 @@ phase0/external/
 # Mark I local toolchain (large, reproducible; not committed)
 mark1/.toolchain/
 mark1/build/
+
+# Mark I generated test media (regenerate: mark1/tools/make_test_media.sh)
+mark1/build/test-media/
+mark1/android/src/androidTest/assets/*.mkv
+mark1/android/src/androidTest/assets/*.mp4
+
+# Drive downloads are working files, not repository content
+google_drive/

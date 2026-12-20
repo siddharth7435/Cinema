@@ -7,12 +7,20 @@ import kotlin.math.abs
  *
  * Tiers:
  *   T1 - directly compatible (same edition, no correction needed)
- *   T2 - compatible after a verified constant offset or a supported correction
+ *   T2 - compatible after a correction that playback can apply
  *   T3 - requires reliable segment-level timeline information
  *   T4 - incompatible, or insufficient evidence -> never merge
  *
- * The gate never silently merges different editions, and never treats missing
- * evidence as compatibility.
+ * Hard rules (Mark I.1):
+ *  - the gate never silently merges different editions;
+ *  - missing evidence is never treated as compatibility;
+ *  - a correction is only accepted when the playback path can actually apply
+ *    it. [Report.playbackReady] is false for every pair that needs a correction
+ *    this build cannot perform, and the Android session refuses those pairs.
+ *
+ * Corrections that `MergingMediaSource` cannot perform (an arbitrary initial
+ * offset, a segment map, resampling, codec transcoding) are therefore **rejected**
+ * rather than silently ignored.
  */
 class CompatibilityGate(
     private val supportedAudioCodecs: Set<String> = DEFAULT_SUPPORTED_AUDIO,
@@ -25,7 +33,26 @@ class CompatibilityGate(
 
     enum class Tier { T1, T2, T3, T4 }
 
-    enum class Correction { CONSTANT_OFFSET, CLIP, RESAMPLE, SEGMENT_MAP, EDITION_CHECK, CODEC_SUPPORT }
+    enum class Correction {
+        /** A constant A/V shift. NOT supported by MergingMediaSource. */
+        CONSTANT_OFFSET,
+        /** Clip the merged timeline to the shorter child (supported). */
+        CLIP,
+        /** Sample-rate conversion (not implemented in this build). */
+        RESAMPLE,
+        /** Segment-level timeline (not implemented in this build). */
+        SEGMENT_MAP,
+        /** Confidence downgrade only; never blocks playback. */
+        EDITION_CHECK,
+        /** Codec support could not be verified. */
+        CODEC_SUPPORT;
+
+        /**
+         * True when the supported playback path cannot apply this correction.
+         * Only [CLIP] and [EDITION_CHECK] are safe; everything else blocks.
+         */
+        val blocksPlayback: Boolean get() = this != CLIP && this != EDITION_CHECK
+    }
 
     enum class RecommendedMode { MODE_A, MODE_B, REJECT }
 
@@ -37,6 +64,18 @@ class CompatibilityGate(
         val recommendedMode: RecommendedMode
     ) {
         val acceptable: Boolean get() = tier != Tier.T4
+
+        /**
+         * True only when playback can reproduce this pair with the supported
+         * Media3 path:
+         *  - T1 always;
+         *  - T2 only when every correction it needs is one playback can apply
+         *    (a pure duration clip, handled by `clipDurations = true`);
+         *  - T3/T4 never.
+         */
+        val playbackReady: Boolean
+            get() = (tier == Tier.T1 || tier == Tier.T2) &&
+                requiredCorrections.none { it.blocksPlayback }
     }
 
     data class Input(
@@ -61,25 +100,46 @@ class CompatibilityGate(
         if (Language.matchHindi(pair.requestedAudioLanguage) == Language.Match.NONE) {
             return reject("requested audio language '${pair.requestedAudioLanguage}' is not Hindi", confidence)
         }
+
+        // DRM on either side is a hard refusal: merging a clear separate source
+        // with protected media would require decryption.
+        if (audio.hasDrm) {
+            return reject("audio source is DRM-protected; separate-source merge would require decryption", confidence)
+        }
+        if (!pair.audioInManifest && video.hasDrm) {
+            return reject(
+                "video is DRM-protected and audio is a separate source; merging would require decryption",
+                confidence
+            )
+        }
+
+        // ---- edition identity -------------------------------------------
+        val vEdition = pair.videoEditionId
+        val aEdition = pair.audioEditionId
+        if (vEdition != null && aEdition != null && vEdition != aEdition) {
+            return reject(
+                "video edition '$vEdition' and audio edition '$aEdition' are different cuts",
+                confidence
+            )
+        }
+        val editionId = pair.edition?.editionId
+        if (editionId == null && vEdition == null && aEdition == null) {
+            // Confidence downgrade only: timing equality can still support T1.
+            corrections += Correction.EDITION_CHECK
+            confidence *= 0.85f
+            reasons += "edition/cut identifier missing; equality inferred from timing only"
+        }
+
+        // ---- separate-source language -----------------------------------
         if (!pair.audioInManifest) {
             val langMatch = Language.matchHindi(audio.languageTag)
             if (langMatch == Language.Match.NONE) {
                 if (audio.hasLanguageMetadata) {
-                    return reject(
-                        "audio language '${audio.languageTag}' is not Hindi",
-                        confidence
-                    )
+                    return reject("audio language '${audio.languageTag}' is not Hindi", confidence)
                 }
-                // No language metadata at all: insufficient evidence.
                 return reject(
                     "audio language metadata is missing; refusing to pair on a label",
                     confidence * 0.5f
-                )
-            }
-            if (video.hasDrm) {
-                return reject(
-                    "video is DRM-protected and audio is a separate source; merging would require decryption",
-                    confidence
                 )
             }
         }
@@ -98,15 +158,6 @@ class CompatibilityGate(
             corrections += Correction.CODEC_SUPPORT
             confidence *= 0.8f
             reasons += "audio codec '$audioCodec' is not in the verified supported set"
-        }
-
-        // ---- edition identity -------------------------------------------
-        val editionId = pair.edition?.editionId
-        if (editionId == null) {
-            // Not a correction: timing equality still supports T1, but confidence drops.
-            corrections += Correction.EDITION_CHECK
-            confidence *= 0.85f
-            reasons += "edition/cut identifier missing; equality inferred from timing only"
         }
 
         // ---- duration ----------------------------------------------------
@@ -143,10 +194,13 @@ class CompatibilityGate(
         }
 
         // ---- initial offset ---------------------------------------------
+        // MergingMediaSource has no initial-offset parameter: adjustPeriodTimeOffsets
+        // aligns period *starts*, it cannot apply an arbitrary A/V shift. Refuse.
         if (pair.initialOffsetUs != null && pair.initialOffsetUs != 0L) {
-            tier = worst(tier, Tier.T2)
-            corrections += Correction.CONSTANT_OFFSET
-            reasons += "constant A/V offset of ${pair.initialOffsetUs}us must be applied"
+            return reject(
+                "constant A/V offset of ${pair.initialOffsetUs}us is not supported by MergingMediaSource; refusing to guess",
+                confidence * 0.7f
+            )
         }
 
         // ---- frame rate --------------------------------------------------

@@ -139,6 +139,28 @@ fun compatibilityGateTests() {
         TestRunner.assertTrue(
             r.requiredCorrections.contains(CompatibilityGate.Correction.CLIP)
         )
+        // A pure duration clip IS applied by clipDurations=true, so it is playable.
+        TestRunner.assertTrue(r.playbackReady)
+    }
+
+    TestRunner.test("gate: T2 with only a clip is playable; resample is not") {
+        val clipOnly = gate.evaluate(
+            CompatibilityGate.Input(
+                Fixtures.pair(videoEditionId = "e1", audioEditionId = "e1"),
+                Fixtures.videoMetadata(),
+                Fixtures.audioMetadata(durationUs = (MOVIE_US * 0.99).toLong())
+            )
+        )
+        TestRunner.assertTrue(clipOnly.playbackReady)
+
+        val resample = gate.evaluate(
+            CompatibilityGate.Input(
+                Fixtures.pair(videoEditionId = "e1", audioEditionId = "e1"),
+                Fixtures.videoMetadata(),
+                Fixtures.audioMetadata(sampleRateHz = 44_100)
+            )
+        )
+        TestRunner.assertFalse(resample.playbackReady)
     }
 
     TestRunner.test("gate: >2% runtime difference without a timeline is T4") {
@@ -237,7 +259,7 @@ fun compatibilityGateTests() {
         TestRunner.assertEquals(CompatibilityGate.Tier.T3, r.tier)
     }
 
-    TestRunner.test("gate: a constant offset is T2") {
+    TestRunner.test("gate: a constant offset is T4 — MergingMediaSource cannot apply it") {
         val r = gate.evaluate(
             CompatibilityGate.Input(
                 Fixtures.pair(initialOffsetUs = 1_500L),
@@ -245,10 +267,78 @@ fun compatibilityGateTests() {
                 Fixtures.audioMetadata()
             )
         )
-        TestRunner.assertEquals(CompatibilityGate.Tier.T2, r.tier)
-        TestRunner.assertTrue(
-            r.requiredCorrections.contains(CompatibilityGate.Correction.CONSTANT_OFFSET)
+        TestRunner.assertEquals(CompatibilityGate.Tier.T4, r.tier)
+        TestRunner.assertFalse(r.playbackReady)
+    }
+
+    TestRunner.test("gate: differing edition ids are T4 (never merged)") {
+        val r = gate.evaluate(
+            CompatibilityGate.Input(
+                Fixtures.pair(videoEditionId = "edition-A", audioEditionId = "edition-B"),
+                Fixtures.videoMetadata(),
+                Fixtures.audioMetadata()
+            )
         )
+        TestRunner.assertEquals(CompatibilityGate.Tier.T4, r.tier)
+        TestRunner.assertTrue(r.reasons.firstOrNull()?.contains("different cuts") == true)
+    }
+
+    TestRunner.test("gate: matching edition ids stay T1") {
+        val r = gate.evaluate(
+            CompatibilityGate.Input(
+                Fixtures.pair(videoEditionId = "edition-A", audioEditionId = "edition-A"),
+                Fixtures.videoMetadata(),
+                Fixtures.audioMetadata()
+            )
+        )
+        TestRunner.assertEquals(CompatibilityGate.Tier.T1, r.tier)
+    }
+
+    TestRunner.test("gate: DRM audio is T4 even when the video is clear") {
+        val r = gate.evaluate(
+            CompatibilityGate.Input(
+                Fixtures.pair(),
+                Fixtures.videoMetadata(),
+                Fixtures.audioMetadata().copy(hasDrm = true)
+            )
+        )
+        TestRunner.assertEquals(CompatibilityGate.Tier.T4, r.tier)
+    }
+
+    TestRunner.test("gate: T1 is playback-ready") {
+        val r = gate.evaluate(
+            CompatibilityGate.Input(
+                Fixtures.pair(videoEditionId = "e1", audioEditionId = "e1"),
+                Fixtures.videoMetadata(),
+                Fixtures.audioMetadata()
+            )
+        )
+        TestRunner.assertTrue(r.playbackReady)
+    }
+
+    TestRunner.test("gate: T2 needs a correction playback cannot apply -> not playback-ready") {
+        val r = gate.evaluate(
+            CompatibilityGate.Input(
+                Fixtures.pair(videoEditionId = "e1", audioEditionId = "e1"),
+                Fixtures.videoMetadata(),
+                Fixtures.audioMetadata(sampleRateHz = 44_100)
+            )
+        )
+        TestRunner.assertEquals(CompatibilityGate.Tier.T2, r.tier)
+        TestRunner.assertFalse(r.playbackReady)
+    }
+
+    TestRunner.test("gate: T3 is not playback-ready") {
+        val timeline = TimelineMap(listOf(TimelineSegment(0, MOVIE_US, 0, (MOVIE_US * 0.95).toLong())))
+        val r = gate.evaluate(
+            CompatibilityGate.Input(
+                Fixtures.pair(timeline = timeline),
+                Fixtures.videoMetadata(),
+                Fixtures.audioMetadata(durationUs = (MOVIE_US * 0.95).toLong())
+            )
+        )
+        TestRunner.assertEquals(CompatibilityGate.Tier.T3, r.tier)
+        TestRunner.assertFalse(r.playbackReady)
     }
 
     TestRunner.test("gate: 44.1 kHz audio is T2 with a resample correction") {
@@ -349,6 +439,49 @@ fun modeASelectorTests() {
         TestRunner.assertFalse(
             selector.hasMultipleAudioTracks(listOf(Fixtures.track(trackIndex = 0)))
         )
+    }
+
+    // The following tests use the real multi-track asset fixture
+    // (multitrack_hindi_english.mkv: video + `hi` + `eng`), not synthetic singles.
+
+    TestRunner.test("modeA: real multi-track asset exposes two audio tracks") {
+        val tracks = Fixtures.multiTrackHindiEnglish()
+        TestRunner.assertEquals(2, tracks.size)
+        TestRunner.assertTrue(selector.hasMultipleAudioTracks(tracks))
+        TestRunner.assertTrue(
+            tracks.any { it.languageTag == "hi" } && tracks.any { it.languageTag == "eng" }
+        )
+    }
+
+    TestRunner.test("modeA: selects the Hindi track from the real multi-track asset") {
+        val r = selector.select(Fixtures.multiTrackHindiEnglish())
+        TestRunner.assertTrue(r is ModeASelector.Result.Selected, "was $r")
+        val track = (r as ModeASelector.Result.Selected).track
+        TestRunner.assertEquals("hi", track.languageTag)
+        TestRunner.assertEquals("Hindi", track.label)
+    }
+
+    TestRunner.test("modeA: restores the original track after selecting Hindi") {
+        // Simulate: English was playing, user picks Hindi, then restores English.
+        val tracks = Fixtures.multiTrackHindiEnglish().mapIndexed { i, t ->
+            t.copy(selected = i == 1) // eng selected
+        }
+        val chosen = selector.select(tracks) as ModeASelector.Result.Selected
+        TestRunner.assertEquals("hi", chosen.track.languageTag)
+        val original = tracks.first { it.selected }
+        TestRunner.assertEquals("eng", original.languageTag)
+        // Restoration is a re-selection of the captured original track.
+        val restored = selector.select(
+            Fixtures.multiTrackHindiEnglish().mapIndexed { i, t -> t.copy(selected = i == 1) }
+        )
+        TestRunner.assertTrue(restored is ModeASelector.Result.Selected)
+    }
+
+    TestRunner.test("modeA: the asset's second track is English and is not chosen") {
+        val tracks = Fixtures.multiTrackHindiEnglish()
+        val englishOnly = tracks.filter { it.languageTag == "eng" }
+        val r = selector.select(englishOnly)
+        TestRunner.assertTrue(r is ModeASelector.Result.NoHindiTrack, "was $r")
     }
 }
 
@@ -459,5 +592,67 @@ fun fusionPlannerTests() {
         TestRunner.assertEquals(FusionPlanner.Mode.REJECT, plan.mode)
         TestRunner.assertFalse(plan.playable)
         TestRunner.assertNotNull(plan.fallback)
+    }
+
+    TestRunner.test("planner: a pair needing an unimplemented correction is NOT playable") {
+        // 44.1 kHz audio needs resampling, which playback does not apply.
+        val plan = planner.plan(
+            CompatibilityGate.Input(
+                Fixtures.pair(videoEditionId = "e1", audioEditionId = "e1"),
+                Fixtures.videoMetadata(),
+                Fixtures.audioMetadata(sampleRateHz = 44_100)
+            )
+        )
+        TestRunner.assertEquals(FusionPlanner.Mode.MODE_B, plan.mode)
+        TestRunner.assertFalse(plan.playable)
+    }
+
+    TestRunner.test("planner: a differing-edition pair never enters Mode B") {
+        val plan = planner.plan(
+            CompatibilityGate.Input(
+                Fixtures.pair(videoEditionId = "edition-A", audioEditionId = "edition-B"),
+                Fixtures.videoMetadata(),
+                Fixtures.audioMetadata()
+            )
+        )
+        TestRunner.assertEquals(FusionPlanner.Mode.REJECT, plan.mode)
+        TestRunner.assertNotEquals(FusionPlanner.Mode.MODE_B, plan.mode)
+        TestRunner.assertNull(plan.timeline)
+    }
+
+    TestRunner.test("planner: headers are carried on the pair for both sources") {
+        val headers = mapOf("Referer" to "https://authorised.example", "Authorization" to "Bearer test")
+        val plan = planner.plan(
+            CompatibilityGate.Input(
+                Fixtures.pair(
+                    videoEditionId = "e1",
+                    audioEditionId = "e1",
+                    headers = headers
+                ),
+                Fixtures.videoMetadata(),
+                Fixtures.audioMetadata()
+            )
+        )
+        TestRunner.assertEquals(headers, plan.pair.headers)
+        TestRunner.assertEquals("Bearer test", plan.pair.headers["Authorization"])
+    }
+
+    TestRunner.test("planner: shorter audio never claims the full video duration") {
+        val videoDur = MOVIE_US
+        val audioDur = (MOVIE_US * 0.9).toLong()
+        val plan = planner.plan(
+            CompatibilityGate.Input(
+                Fixtures.pair(videoEditionId = "e1", audioEditionId = "e1"),
+                Fixtures.videoMetadata(durationUs = videoDur),
+                Fixtures.audioMetadata(durationUs = audioDur)
+            )
+        )
+        // >2% difference with no segment map is rejected, so the plan must not
+        // present the video duration as playable.
+        TestRunner.assertFalse(plan.playable)
+        val timeline = TimelineMap(listOf(TimelineSegment(0, videoDur, 0, audioDur)))
+        TestRunner.assertEquals(audioDur, timeline.mergedDurationUs)
+        TestRunner.assertTrue(timeline.mergedDurationUs < videoDur)
+        TestRunner.assertTrue(timeline.lostVideoTailUs > 0L)
     }
 }

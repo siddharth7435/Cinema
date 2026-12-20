@@ -1,5 +1,11 @@
 # Mark I — Test Results & Known Limitations
 
+> **Superseded for Mark I.1.** The Mark I.1 results — 69 core tests, real test
+> media, the corrected device suite and the source-availability blocker — are in
+> [MARK1.1_TEST_RESULTS.md](MARK1.1_TEST_RESULTS.md) and
+> [MARK1.1_SOURCE_LOCATOR_REPORT.md](MARK1.1_SOURCE_LOCATOR_REPORT.md).
+> The sections below are the original Mark I record and are kept for history.
+
 ## 1. Summary
 
 | Item | Result |

@@ -73,7 +73,16 @@ data class FusionPair(
     val insertedSegments: List<InsertedSegment> = emptyList(),
     val authorised: Boolean = false,
     /** True when the audio is already a track of the video manifest (Mode A). */
-    val audioInManifest: Boolean = false
+    val audioInManifest: Boolean = false,
+    /** Request headers that must reach BOTH the video and the audio source. */
+    val headers: Map<String, String> = emptyMap(),
+    /**
+     * Per-side edition/cut identity. When both are present and differ the pair
+     * is two different cuts and must never be merged. Absent when the source
+     * does not supply identity; the gate then falls back to timing only.
+     */
+    val videoEditionId: String? = null,
+    val audioEditionId: String? = null
 )
 
 /** An inserted segment (ad / promo / ident / intro / outro / recap). */
